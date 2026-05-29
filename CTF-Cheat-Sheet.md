@@ -16,12 +16,132 @@ CTF-Cheat-Sheet.md
 
 * **Wappalyzer**: 瀏覽器擴充功能，快速查看網站前端、後端語言與伺服器版本。
 * **WhatWeb**: Kali 內建命令列網頁指紋辨識工具。
-* **-a** 為掃描強度（1 到 4），預設是 1。
-* `-v` 詳細列出資訊
-* `-i <targets.txt>` 如果比賽給了一整個網段，你用 Nmap 掃出 10 個開著 80/443 Port 的 IP，可以把它們存在一個 targets.txt 檔案裡，讓 WhatWeb 一次掃完
+	* **-a** 為掃描強度（1 到 4），預設是 1。
+	* `-v` 詳細列出資訊
+	* `-i <targets.txt>` 如果比賽給了一整個網段，你用 Nmap 掃出 10 個開著 80/443 Port 的 IP，可以把它們存在一個 targets.txt 檔案裡，讓 WhatWeb 一次掃完
+		```bash
+		whatweb -a 3 http://<TARGET_IP>
+		```
+- nmap
+<details>
+	在 CTF 賽場上，`nmap` 是你接觸目標主機時**最重要、沒有之一**的敲門磚。因為賽場上沒有 AI 可以查詢，這份精心為你設計的 **Nmap 實戰 Cheat Sheet** 將參數劃分為「四大核心情境」，並附帶完整的中文說明與實戰 Payload。
+
+你可以直接將下方內容複製到你的 GitHub 密技中：
+
+---
+
+# 🎯 Nmap Network Scanning Cheat Sheet
+
+## 🛠️ 一、 基礎與常用掃描模式
+
+### 1. 核心掃描類型 (Scan Techniques)
+
+* **`-sS` (TCP SYN 掃描) ── 💥 賽場起手式預設**
+* *說明：* 俗稱「半開放掃描（Half-open）」。它不完成 TCP 三向交握，只發送 SYN 封包，速度極快且不易在標靶上留下大量日誌。**（需要 root 權限）**。
+
+
+* **`-sT` (TCP Connect 掃描)**
+* *說明：* 當你沒有 root 權限時的替代方案，會完成完整的三向交握，速度較慢。
+
+
+* **`-sU` (UDP 掃描)**
+* *說明：* 掃描 UDP 埠口（如 DNS:53, SNMP:161, DHCP:67）。速度極慢，但在 CTF 中常藏有奇效。
+
+
+
+### 2. 埠口指定方式 (Port Specification)
+
+* **`-p-` ── 💥 賽場必開參數**
+* *說明：* 掃描所有 65535 個埠口。Nmap 預設只掃描前 1000 個常用埠口，出題者非常喜歡把 SSH 或 Web 藏在奇怪的埠口（如 `53221`），不加 `-p-` 會漏掉關鍵情報。
+
+
+* **`-p <埠口範圍>`**
+* *說明：* 指定特定埠口。例如 `-p 80,443,8080` 或 `-p 1-1024`。
+
+
+
+---
+
+## 🔍 二、 深度情蒐與指紋辨識 (Discovery & Fingerprinting)
+
+* **`-sV` (版本偵測)**
+* *說明：* 深度探測開放埠口背後的服務名稱與**精準版本號**（如 `Apache httpd 2.4.41`）。這能讓你直接去查對應的 CVE 漏洞。
+
+
+* **`-O` (作業系統偵測)**
+* *說明：* 透過 TCP/IP 堆疊特徵，猜測目標是 Linux（及核心版本）還是 Windows。
+
+
+* **`-A` (進階強烈掃描)**
+* *說明：* 大補帖參數。等同於同時開啟 `-O` (作業系統偵測) + `-sV` (版本偵測) + `-sC` (預設腳本掃描) + `traceroute` (路由追蹤)。
+
+
+
+---
+
+## ⚡ 三、 效能、速度與輸出控制 (Timing & Output)
+
+### 1. 速度控制 (Timing Template)
+
+* **`-T<0-5>`**
+* *說明：* 調整掃描速度。數字越大越快。
+* *賽場建議：* 直接開 **`-T4`**（Aggressive），兼顧速度與準確性。在 CTF 環境通常不需要防範 IDS/IPS 阻擋，速度才是關鍵。
+
+
+
+### 2. 輸出檔案儲存 (Output Formats)
+
+* **`-oN <檔名>` (Normal)**：儲存為我們在終端機看到的標準文字檔。
+* **`-oG <檔名>` (Grepable)**：儲存為單行結構，極度方便你之後用 `grep`、`awk` 去撈有哪些 Port 是開著的。
+* **`-oA <檔名>` (All)**：一箭三雕，同時輸出上述格式以及 XML 格式。
+
+---
+
+## 🤖 四、 NSE 腳本與漏洞探測 (Nmap Scripting Engine)
+
+Nmap 最強大的地方在於內建的 NSE 腳本，可以在掃描當下順便進行漏洞利用或弱點掃描：
+
+* **`-sC`**：使用 Nmap 預設（Default）的一套安全腳本進行基本探測。
+* **`--script=vuln` ── 💥 秒殺弱點神兵**
+* *說明：* 載入 Nmap 內建的漏洞庫，主動幫你探測目標有沒有已知的重大漏洞（如永恆之藍 MS17-010、破殼漏洞 Shellshock 等）。
+
+
+* **`--script=http-enum`**
+* *說明：* 針對 Web 服務，自動枚舉常見的敏感目錄（功能類似簡易版的 dirsearch）。
+
+
+
+---
+
+## 🏆 五、 CTF 賽場實戰黃金組合 Payload
+
+在真正的比賽中，因為時間有限，請直接依照這個**黃金二階段流程**進行掃描：
+
+### 【第一階段：快速摸底，找出所有開放埠口】
+
+先用最快的速度找出這台機器到底開了哪些 Port，避免時間浪費在等待上。
+
 ```bash
-whatweb -a 3 http://<TARGET_IP>
+nmap -sS -p- --min-rate 5000 -T4 -oG ports.txt <TARGET_IP>
+
 ```
+
+* `--min-rate 5000`：強制每秒最少發送 5000 個封包（極速流）。
+* `-oG ports.txt`：把結果存下來。假設我們從裡面看到了 `22, 80, 8080, 44445` 開著。
+
+### 【第二階段：針對目標埠口，進行毀滅性深度情蒐】
+
+知道 Port 之後，針對這幾個特定的 Port 進行版本偵測、弱點掃描、腳本探測。
+
+```bash
+nmap -sS -sV -sC --script=vuln -p 22,80,8080,44445 -v -oN detail_scan.txt <TARGET_IP>
+
+```
+
+* `-v`：視覺化即時輸出（Verbose），讓你在等待掃描完成時就能一邊看到最新進度。
+* 這個指令跑完後，看一眼 `detail_scan.txt`，你就能把目標主機的作業系統、服務版本、已知 CVE 漏洞全部掌握在手裡！
+</details>
+
 - White 學弟的基本情蒐的簡報，內含多個工具介紹:
 	https://docs.google.com/presentation/d/154JOrGuQCvh2Kg4y1u7i8ipmrTbKxJenNq2JZ_4Kcsg/edit?usp=sharing
 
