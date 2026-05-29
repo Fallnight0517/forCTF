@@ -17,6 +17,8 @@ CTF-Cheat-Sheet.md
 * **Wappalyzer**: 瀏覽器擴充功能，快速查看網站前端、後端語言與伺服器版本。
 * **WhatWeb**: Kali 內建命令列網頁指紋辨識工具。
 * **-a** 為掃描強度（1 到 4），預設是 1。
+* `-v` 詳細列出資訊
+* `-i <targets.txt>` 如果比賽給了一整個網段，你用 Nmap 掃出 10 個開著 80/443 Port 的 IP，可以把它們存在一個 targets.txt 檔案裡，讓 WhatWeb 一次掃完
 ```bash
 whatweb -a 3 http://<TARGET_IP>
 ```
@@ -171,6 +173,61 @@ whatweb -a 3 http://<TARGET_IP>
 		/var/www/html/templates/../../../../etc/passwd
 		```
 <details>
+	<summary>實作細節</summary>
+當你看到網址列（URL）出現以下特徵，請立刻直覺聯想到 Path Traversal：
+
+* `?page=index.php`
+* `?file=download.pdf`
+* `?filename=logo.png`
+* `?path=images`
+
+### 1. 基礎測試 Payload 清單
+
+* **Linux 系統（CTF 最常考）：**
+```text
+?page=../../../../etc/passwd
+```
+
+
+*(如果成功讀取，畫面會噴出一堆類似 `root:x:0:0:root:/root:/bin/bash` 的系統帳號資訊)*
+* **Windows 系統：**
+
+```text
+    ?page=..\..\..\..\windows\win.ini
+```
+
+### 2. 進階繞過技巧（當出題者做了黑名單防禦）
+很多出題者會寫過濾器（Filter）把 `../` 刪掉，這時候你需要知道怎麼繞過：
+
+*   **雙寫繞過（Double Stripping）：**
+    如果後端只把 `../` 取代為空字串，可以輸入 `....//`。當中間的 `../` 被刪掉後，前後的字元會自動重新組合成新的 `../`。
+    
+```text
+    ?page=....//....//....//etc/passwd
+```
+*   **URL 編碼繞過：**
+    有時候過濾器只檢查明文，你可以將 `/` 或 `.` 進行網頁編碼。
+    *   `.` 的 URL 編碼為 `%2e`
+    *   `/` 的 URL 編碼為 `%2f`
+    
+```text
+    ?page=..%2f..%2f..%2fetc%2fpasswd
+ ```
+*   **雙重 URL 編碼（Double Encoding）：**
+    如果後端會在背後做第二次解碼：
+    
+```text
+    ?page=%252e%252e%252f%252e%252e%252fetc%252fpasswd
+ ```
+*   **絕對路徑直接流：**
+    有些寫法漏洞很大，根本不需要 `../` 回到上一層，你直接從根目錄填寫絕對路徑它就吞了。
+    
+```text
+    ?page=/etc/passwd
+```
+</details>
+
+<details>
 	<summary>成功觸發 Path Traversal 後，你的目標是拿到 Flag 或進一步擴大戰果（轉為 RCE 遠端命令執行）。請依序嘗試讀取以下檔案：(點擊展開)</summary>
 
 1.  **`/flag` 或 `/flag.txt`**：先盲猜，很多題目直接把 Flag 放在根目錄。
@@ -285,6 +342,112 @@ whatweb -a 3 http://<TARGET_IP>
 	3.  網頁就會直接執行 `system` 指令，把 flag 噴在畫面上。
 	</details>
 
+<details>
+	<summary>未整理的"如何判斷LFI、從LFI找flag?"</summary>
+	在沒有 AI 的 CTF 賽場上，要判斷一個網站有沒有 **LFI（Local File Inclusion，本地檔案包含）** 漏洞，核心的觀念在於：**尋找「控制檔案生成/載入」的輸入點**，並觀察「測試 Payload 後的網頁反應」。
+
+你可以透過以下這套「三步情蒐法」與「實戰驗證清單」來精準判斷：
+
+---
+
+## 第一步：看特徵（尋找潛在輸入點）
+
+當你在進行網頁巡邏、或用 `dirsearch` 爆破出動態頁面時，只要在網址列（URL）或 POST 請求中看到**參數的值是一個「檔案名稱」或「路徑」**，有 LFI 漏洞的機率就極高。
+
+### 核心特徵參數名（見到它們眼睛要亮）：
+
+* `?page=index.php`
+* `?file=about`（可能後端會自動補上 `.php`）
+* `?view=cv.html`
+* `?template=zh-TW`
+* `?src=home`
+* `?include=footer.inc`
+
+---
+
+## 第二步：丟測試（實戰盲測 Payload）
+
+找到上述的輸入點後，直接手動將參數值替換成以下測試語句。不要只試一種，要依序戳戳看：
+
+### 1. Linux 經典盲測（讀取 passwd）
+
+這是最不易出錯的測試。因為 `/etc/passwd` 是 Linux 系統上所有權限皆可讀取的文字檔。
+
+```text
+# 情況 A：後端寫法是 include($_GET['page']); （沒有鎖死目錄）
+?page=/etc/passwd
+
+# 情況 B：後端寫法是 include("templates/" . $_GET['page']); （鎖在某目錄下）
+?page=../../../../etc/passwd
+
+```
+
+### 2. PHP Wrapper 盲測（最適合 PHP 環境）
+
+如果網頁直接回傳空白（可能 `include` 進去但沒有 `echo` 出來），改用前面學過的 Base64 編碼過濾器：
+
+```text
+?page=php://filter/read=convert.base64-encode/resource=index.php
+
+```
+
+### 3. 故意製造錯誤（逼網站洩漏資訊）
+
+輸入一個**絕對不存在**的亂碼檔案名稱（例如 `?page=helloword123456`），看網站會不會大報錯。
+
+---
+
+## 第三步：看反應（如何判定成功？）
+
+丟完測試後，觀察網頁回傳的結果，通常會出現以下三種反應之一，這就代表你抓到 LFI 了：
+
+### 判斷依據 1：直接噴出系統內容（大成功 🏁）
+
+網頁畫面上直接出現類似下方的文字，或者網頁原始碼（Ctrl+U）裡藏有這些文字：
+
+```text
+root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/bin/sh
+bin:x:2:2:bin:/bin:/bin/sh
+
+```
+
+👉 **判定結果**：百分之百存在 LFI，且你可以開始嘗試尋找 flag 的位置。
+
+### 判斷依據 2：網頁報錯，且洩漏後端路徑（半成功 ⚠️）
+
+如果網站沒有關閉除錯模式（Debug Mode），當你輸入不存在的檔案時，畫面會噴出 PHP 的報錯訊息：
+
+```text
+Warning: include(templates/helloword123456.php): failed to open stream: No such file or directory in /var/www/html/index.php on line 12
+Warning: include(): Failed opening 'templates/helloword123456.php' for inclusion ...
+
+```
+
+👉 **從這個錯誤中你能拿到兩個致命情報**：
+
+1. **確診 LFI**：它大方承認它用了 `include()` 函式。
+2. **得知後端邏輯**：你發現它會自動在你的輸入前方加上 `templates/`，後方加上 `.php`。這時候你調整 Payload 就要變成 `?page=../../../../etc/passwd%00`（用截斷符號去掉後面的 `.php`）或配合路徑長度繞過。
+
+### 判斷依據 3：畫面出現 Base64 亂碼
+
+如果你用 `php://filter` 測試後，畫面上突然多了一整串沒有意義的英數混雜字串（如 `PD9waHAgLi4u`），複製它拿去解碼如果看到網頁原始碼。
+
+```bash
+echo "那串亂碼" | base64 -d
+
+```
+
+👉 **判定結果**：成功！這不僅證實有 LFI，你還拿到了網站的白箱審查權限。
+
+---
+
+### 💡 賽場求生小提醒
+
+> 有時候網站雖然有 LFI，但出題者做了非常嚴格的權限控管（例如你讀不到 `/etc/passwd`）。
+> 這時可以試著盲讀 **`index`** 或 **`index.php`**。如果網頁陷入**「無限循環載入」**或噴出 **`Fatal error: Allowed memory size exhausted`**（記憶體耗盡錯誤），代表網頁自己包含自己（Index 包含了 Index），這也是存在 LFI 漏洞的強烈訊號！
+</details>
+
 * **Command Injection 拼接符號**: `;`, `&&`, `|`, `||`, `%0a` (換行符號)
 <details>
 <summary>可以怎麼用?</summary>
@@ -297,7 +460,7 @@ whatweb -a 3 http://<TARGET_IP>
 	ping -c 4 1.1.1.1
 	```
 
-如果出題者沒有做好過濾，駭客就可以利用你筆記中的這些「拼接符號」，在 IP 後面強行加上自己想執行的惡意指令（例如 `cat /flag`）。作業系統看到這些符號，就會被欺騙，順便把駭客的指令也一起執行了！
+如果出題者沒有做好過濾，駭客就可以利用你筆記中的這些「拼接符號」，在 IP 後面強行加上自己想執行的惡意指令（例如 `ping -c 4 1.1.1.1 ; cat /flag`）。作業系統看到這些符號，就會被欺騙，順便把駭客的指令也一起執行了！
 
 ---
 
@@ -442,8 +605,72 @@ gdb ./executable
 # b *0x400500       (在指定記憶體位址下斷點)
 # x/20gx $rsp       (查看 Stack 內容)
 # cycli 100         (生成 100 字元的溢位特徵字串)
-
 ```
+
+<details>
+	<summary>其他類似工具: x64dbg / x32dbg</summary>
+	這三款工具放在一起，其實是同一個動態除錯（Dynamic Debugger）家族。
+
+在 CTF 的 Reverse（逆向）或 Pwn 題型中，它們是專門用來「在 Windows 系統上，一邊執行程式、一邊攔截並修改記憶體」的神級工具。功能和 Linux 界的 `GDB` 非常相似，都是以動態分析為主。
+
+不過你的筆記中藏了一個有趣的小打字錯誤，我們來逐一拆解它們：
+
+---
+
+## 🔍 拆解這三款工具
+
+### 1. `x64dbg`
+
+* **它是什麼：** 目前 Windows 平台上最主流、開源且完全免費的 64 位元動態除錯器。
+* **做什麼用：** 如果題目給的是一個 **64 位元的 Windows 執行檔（`.exe`）**，你就會用 `x64dbg` 開啟它。它能讓你下斷點（Breakpoint）、單步執行（Step Over/Into）、查看 CPU 暫存器（RAX, RBX...），甚至是即時修改程式碼邏輯（例如把 `jz` 跳轉改成 `jnz`）。
+
+### 2. `x32dbg`
+
+* **它是什麼：** 其實它跟 `x64dbg` 是**完全同一個軟體**。當你下載 `x64dbg` 的安裝包並解壓縮後，資料夾裡會同時出現兩個啟動圖示：一個叫 `x64dbg`，另一個就叫 `x32dbg`。
+* **做什麼用：** 專門用來除錯 **32 位元的 Windows 執行檔**。
+> **💡 賽場小常識：** 為什麼要分開？因為 64 位元系統和 32 位元系統的 CPU 暫存器架構、記憶體定址長度完全不同。`x64dbg` 負責分析 64 位元程式，`x32dbg` 負責分析 32 位元程式。你在比賽時要先用 Linux 指令 `file target.exe` 檢查檔案架構，再決定點開哪一個。
+
+
+
+### 3. `x92dbg` ❌（這是打字錯誤！）
+
+* **修正：** 電腦架構歷史上**沒有 92 位元**這種東西。這純粹是手滑把 `x64dbg` 或 `x32dbg` 的數字打錯了（可能是鍵盤上 3、6、9 位置造成的誤觸）。賽場上不需要尋找這款工具，直接忽略它即可！
+
+---
+
+## 🛠️ CTF 賽場實戰：動態除錯的黃金策略
+
+既然這兩款工具是拿來做動態除錯，當你在 Windows 環境賽場上開啟 `x64dbg` / `x32dbg` 時，通常有兩種最經典的破題思路：
+
+### 策略一：直接繞過跳轉（Bypass Check）
+
+如果題目是一個「輸入序號（Serial），對了就噴 Flag，錯了就顯示 Wrong」的程式。
+
+1. 將 `.exe` 丟入除錯器。
+2. 搜尋字串（Search for String References），找到 "Wrong" 或 "Correct" 的位置。
+3. 雙擊跳過去，你會看到上方有一行類似 `cmp eax, ebx`（比較輸入與正確答案）以及隨後的跳轉指令 `je short 0x401000`（若相等則跳轉）。
+4. **現場改代碼：** 直接點擊那行跳轉指令，手動改成 `jmp short 0x401000`（無條件跳轉）或是把 `je` 改成 `jne`。
+5. 按下執行（F9），隨便亂輸入一個密碼，程式就會被你欺騙，直接走進 "Correct" 的分支噴出 Flag！
+
+### 策略二：記憶體記憶體「偷看」答案（Memory Inspection）
+
+很多題目為了防止被逆向，會把 Flag 加密存放在程式裡，等執行時才在記憶體中解密並進行比對。
+
+1. 找到程式呼叫 `strcmp`（字串比較函式）的地方下斷點。
+2. 輸入一串長得很顯眼的測試密碼（例如 `AAAA-BBBB-CCCC`），然後按下送出。
+3. 程式會在字串比較的地方中斷。
+4. 這時去翻看 **CPU 暫存器**（通常是 64 位元的 `RCX`/`RDX` 或 32 位元的 `EAX`/`EDX`），或者查看記憶體傾倒（Dump）視窗。
+5. **蹦！** 你會發現暫存器的一端指著你輸入的 `AAAA-BBBB-CCCC`，而另一端正大光明地指著解密完成、真正的 Flag 字串。
+
+### 📌 GitHub Cheat Sheet 補強文字
+
+你可以把這段小精髓加進你的逆向章節：
+
+```text
+* **x64dbg / x32dbg**: Windows 動態除錯神器（同一個工具包）。32位元程式用 x32，64位元用 x64（賽場無 x92 這種東西）。
+  * *實戰技巧*: 尋找字串功能定位關鍵邏輯，在 strcmp 或關鍵跳轉（JNZ/JZ）下斷點（F2），動態跟蹤暫存器記憶體以撈取解密後的明文 Flag。
+```
+</details>
 
 ### 3. 常用的 Pwn 解題策略
 - 第一步：檢查二進制檔保護機制 (checksec)
