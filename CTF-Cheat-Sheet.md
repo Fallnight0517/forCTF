@@ -22,6 +22,9 @@ CTF-Cheat-Sheet.md
 		```bash
 		whatweb -a 3 http://<TARGET_IP>
 		```
+- 掃描工具:
+  - masscan
+  - zmap
 - nmap
 <details>
 	在 CTF 賽場上，`nmap` 是你接觸目標主機時**最重要、沒有之一**的敲門磚。因為賽場上沒有 AI 可以查詢，這份精心為你設計的 **Nmap 實戰 Cheat Sheet** 將參數劃分為「四大核心情境」，並附帶完整的中文說明與實戰 Payload。
